@@ -1,27 +1,25 @@
-# RAJIYA AI — Phase 1 (Project Foundation)
+# RAJIYA AI (Phase 1: foundation + home screen)
 
-Jarvis-style personal AI assistant for Android. This is the Phase 1 foundation:
-Gradle setup, Material 3 dark theme, navigation skeleton and the futuristic home screen.
+Independent native Android project (Kotlin, Jetpack Compose, Material 3). No code, assets or
+dependencies are shared with any other project.
 
-## Files
-- settings.gradle.kts, build.gradle.kts, gradle.properties, .gitignore
-- app/build.gradle.kts, app/proguard-rules.pro
-- app/src/main/AndroidManifest.xml (INTERNET only; RECORD_AUDIO comes in Phase 4)
-- app/src/main/res/values/strings.xml, themes.xml
-- MainActivity.kt
-- ui/theme/Color.kt, Theme.kt
-- ui/navigation/Route.kt, RajiyaNavHost.kt
-- ui/components/PlaceholderScreen.kt
-- ui/home/HomeScreen.kt (animated orb, sound-wave visualizer, navigation buttons)
+## Build (Android Studio)
+1. Install Android Studio (Ladybug 2024.2 or newer) with the Android SDK 35 platform.
+2. File > Open > select this `RajiyaAI` folder, then let Gradle sync finish
+   (it downloads Gradle 8.9 and all dependencies; internet required).
+3. Pick a device or emulator (Android 8.0 / API 26 or newer) and press Run.
 
-## Build
-1. Install Android Studio (Ladybug or newer) with JDK 17.
-2. Open the RajiyaAI folder. Let Gradle sync. Android Studio creates the Gradle wrapper.
-   Or from a terminal: `gradle wrapper --gradle-version 8.7`
-3. Run: `./gradlew assembleDebug`
-4. Debug APK: app/build/outputs/apk/debug/app-debug.apk
+## Debug APK
+- Android Studio: Build > Build Bundle(s) / APK(s) > Build APK(s)
+- Command line (after the first sync created the wrapper): `./gradlew assembleDebug`
+  Output: `app/build/outputs/apk/debug/app-debug.apk`
 
-## Status
-- Not yet compiled in this environment (no Android SDK available here). Expect to confirm the build on your machine.
-- Chat, Voice, Settings and About are placeholders until Phases 2–4.
-- No launcher icon yet; Android will show the default icon.
+Note: `gradlew` / `gradle-wrapper.jar` are not included; Android Studio can generate them
+(or run `gradle wrapper --gradle-version 8.9` once if you have Gradle installed).
+
+## Package layout
+- `core/model`   shared state enums (ConnectionStatus, VoiceState)
+- `navigation`   routes and NavHost
+- `ui/theme`     colors, typography, theme
+- `ui/components` reusable Compose pieces (orb, visualizer, buttons, chip, header)
+- `ui/home`, `ui/about`, `ui/placeholder` screens
