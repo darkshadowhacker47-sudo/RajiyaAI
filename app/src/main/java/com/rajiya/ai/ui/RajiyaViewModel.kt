@@ -1,0 +1,209 @@
+package com.rajiya.ai.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.rajiya.ai.core.model.ConnectionStatus
+import com.rajiya.ai.data.chat.ChatMessage
+import com.rajiya.ai.data.chat.ChatRole
+import com.rajiya.ai.data.chat.ConversationStore
+import com.rajiya.ai.data.gemini.AppSettings
+import com.rajiya.ai.data.gemini.GeminiClient
+import com.rajiya.ai.data.gemini.GeminiError
+import com.rajiya.ai.data.gemini.GeminiException
+import com.rajiya.ai.data.gemini.ReplyLanguage
+import com.rajiya.ai.data.gemini.SystemPrompt
+import com.rajiya.ai.data.gemini.TextModel
+import com.rajiya.ai.data.settings.SettingsStore
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class KeyUiState(
+    val draft: String = "",
+    val status: ConnectionStatus = ConnectionStatus.NOT_SET,
+    val detail: GeminiError? = null,
+    val hasUnsavedChanges: Boolean = false,
+    val loaded: Boolean = false
+)
+
+data class ChatUiState(
+    val messages: List<ChatMessage> = emptyList(),
+    val isSending: Boolean = false,
+    val error: GeminiError? = null,
+    val loaded: Boolean = false
+)
+
+/** One activity-scoped ViewModel holding settings, key state and the current conversation. */
+class RajiyaViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val settingsStore = SettingsStore(app)
+    private val conversationStore = ConversationStore(app)
+    private val client = GeminiClient()
+
+    val settings: StateFlow<AppSettings> = settingsStore.settings
+
+    private val _key = MutableStateFlow(KeyUiState())
+    val key: StateFlow<KeyUiState> = _key.asStateFlow()
+
+    private val _chat = MutableStateFlow(ChatUiState())
+    val chat: StateFlow<ChatUiState> = _chat.asStateFlow()
+
+    private var savedKey: String? = null
+    private var sendJob: Job? = null
+    private var testJob: Job? = null
+
+    // Conflated channel + single consumer keeps disk writes ordered and drops stale snapshots.
+    private val saveRequests = Channel<List<ChatMessage>>(Channel.CONFLATED)
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            for (snapshot in saveRequests) conversationStore.save(snapshot)
+        }
+        viewModelScope.launch {
+            val (storedKey, messages) = withContext(Dispatchers.IO) {
+                settingsStore.readApiKey() to conversationStore.load()
+            }
+            savedKey = storedKey
+            _key.update {
+                it.copy(
+                    draft = storedKey.orEmpty(),
+                    status = if (storedKey == null) ConnectionStatus.NOT_SET else ConnectionStatus.SAVED,
+                    hasUnsavedChanges = false,
+                    loaded = true
+                )
+            }
+            _chat.update { it.copy(messages = messages, loaded = true) }
+        }
+    }
+
+    // ---------- Settings ----------
+
+    fun setModel(model: TextModel) = settingsStore.setModel(model)
+
+    fun setLanguage(language: ReplyLanguage) = settingsStore.setLanguage(language)
+
+    fun onKeyDraftChange(value: String) {
+        testJob?.cancel()
+        _key.update {
+            it.copy(
+                draft = value,
+                hasUnsavedChanges = value.trim() != savedKey.orEmpty(),
+                // Editing invalidates any earlier test result; the pill goes back to the stored key's state.
+                status = if (savedKey == null) ConnectionStatus.NOT_SET else ConnectionStatus.SAVED,
+                detail = null
+            )
+        }
+    }
+
+    fun saveApiKey() {
+        val value = _key.value.draft.trim()
+        testJob?.cancel()
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { settingsStore.writeApiKey(value.ifEmpty { null }) }
+            if (!ok) {
+                _key.update { it.copy(detail = GeminiError.SecureStorageFailed) }
+                return@launch
+            }
+            savedKey = value.ifEmpty { null }
+            _key.update {
+                it.copy(
+                    draft = value,
+                    status = if (savedKey == null) ConnectionStatus.NOT_SET else ConnectionStatus.SAVED,
+                    detail = null,
+                    hasUnsavedChanges = false
+                )
+            }
+        }
+    }
+
+    fun testConnection() {
+        val candidate = _key.value.draft.trim()
+        if (candidate.isEmpty()) {
+            _key.update { it.copy(status = ConnectionStatus.NOT_SET, detail = GeminiError.MissingKey) }
+            return
+        }
+        testJob?.cancel()
+        testJob = viewModelScope.launch {
+            _key.update { it.copy(status = ConnectionStatus.CHECKING, detail = null) }
+            try {
+                client.testConnection(candidate)
+                _key.update { it.copy(status = ConnectionStatus.CONNECTED, detail = null) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GeminiException) {
+                val status = when (e.error) {
+                    GeminiError.InvalidKey -> ConnectionStatus.REJECTED
+                    GeminiError.NoInternet, GeminiError.Timeout -> ConnectionStatus.OFFLINE
+                    // Quota / server problems say nothing about the key itself.
+                    else -> if (savedKey == null) ConnectionStatus.NOT_SET else ConnectionStatus.SAVED
+                }
+                _key.update { it.copy(status = status, detail = e.error) }
+            } catch (e: Exception) {
+                _key.update { it.copy(status = ConnectionStatus.SAVED, detail = GeminiError.Unknown(null)) }
+            }
+        }
+    }
+
+    // ---------- Chat ----------
+
+    fun sendMessage(raw: String) {
+        val text = raw.trim()
+        val state = _chat.value
+        if (text.isEmpty() || state.isSending || !state.loaded) return
+        val message = ChatMessage(UUID.randomUUID().toString(), ChatRole.USER, text, System.currentTimeMillis())
+        val updated = state.messages + message
+        _chat.update { it.copy(messages = updated, isSending = true, error = null) }
+        saveRequests.trySend(updated)
+        requestReply()
+    }
+
+    /** Re-sends the conversation when the last message is the user's and has no reply. */
+    fun retry() {
+        val state = _chat.value
+        if (state.isSending || state.messages.lastOrNull()?.role != ChatRole.USER) return
+        _chat.update { it.copy(isSending = true, error = null) }
+        requestReply()
+    }
+
+    fun newConversation() {
+        sendJob?.cancel()
+        _chat.update { it.copy(messages = emptyList(), isSending = false, error = null) }
+        saveRequests.trySend(emptyList())
+    }
+
+    private fun requestReply() {
+        sendJob?.cancel()
+        sendJob = viewModelScope.launch {
+            val history = _chat.value.messages
+            val apiKey = savedKey
+            val current = settings.value
+            try {
+                if (apiKey == null) throw GeminiException(GeminiError.MissingKey)
+                val reply = client.generate(apiKey, current.model, SystemPrompt.build(current.language), history)
+                val answer = ChatMessage(UUID.randomUUID().toString(), ChatRole.MODEL, reply, System.currentTimeMillis())
+                val updated = _chat.value.messages + answer
+                _chat.update { it.copy(messages = updated, isSending = false, error = null) }
+                saveRequests.trySend(updated)
+                _key.update { it.copy(status = ConnectionStatus.CONNECTED, detail = null) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GeminiException) {
+                _chat.update { it.copy(isSending = false, error = e.error) }
+                if (e.error == GeminiError.InvalidKey) {
+                    _key.update { it.copy(status = ConnectionStatus.REJECTED, detail = GeminiError.InvalidKey) }
+                }
+            } catch (e: Exception) {
+                _chat.update { it.copy(isSending = false, error = GeminiError.Unknown(null)) }
+            }
+        }
+    }
+}

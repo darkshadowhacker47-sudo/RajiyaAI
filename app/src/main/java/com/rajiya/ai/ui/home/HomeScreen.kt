@@ -16,16 +16,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rajiya.ai.R
 import com.rajiya.ai.core.model.ConnectionStatus
 import com.rajiya.ai.core.model.VoiceState
@@ -35,19 +31,10 @@ import com.rajiya.ai.ui.components.MicButton
 import com.rajiya.ai.ui.components.NeonIconButton
 import com.rajiya.ai.ui.components.RajiyaBackground
 import com.rajiya.ai.ui.components.StatusChip
-import com.rajiya.ai.ui.theme.AlertAmber
-import com.rajiya.ai.ui.theme.ErrorRed
+import com.rajiya.ai.ui.components.color
 import com.rajiya.ai.ui.theme.MutedBlue
 import com.rajiya.ai.ui.theme.NeonCyan
-import com.rajiya.ai.ui.theme.SignalGreen
 import com.rajiya.ai.ui.theme.VoidBlack
-
-private fun ConnectionStatus.color(): Color = when (this) {
-    ConnectionStatus.NOT_CONFIGURED -> AlertAmber
-    ConnectionStatus.CHECKING -> NeonCyan
-    ConnectionStatus.CONNECTED -> SignalGreen
-    ConnectionStatus.ERROR -> ErrorRed
-}
 
 @Composable
 fun HomeScreen(
@@ -55,10 +42,9 @@ fun HomeScreen(
     onOpenVoice: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
-    viewModel: HomeViewModel = viewModel()
+    connection: ConnectionStatus,
+    voiceState: VoiceState = VoiceState.DISCONNECTED
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-
     RajiyaBackground {
         Column(
             modifier = Modifier
@@ -96,22 +82,22 @@ fun HomeScreen(
             }
 
             StatusChip(
-                text = stringResource(state.connection.labelRes),
-                color = state.connection.color(),
+                text = stringResource(connection.labelRes),
+                color = connection.color(),
                 modifier = Modifier.padding(top = 12.dp)
             )
 
             Spacer(modifier = Modifier.weight(1f))
 
-            AiOrb(state = state.voiceState, diameter = 260.dp)
+            AiOrb(state = voiceState, diameter = 260.dp)
 
             Text(
-                text = stringResource(state.voiceState.labelRes).uppercase(),
+                text = stringResource(voiceState.labelRes).uppercase(),
                 style = MaterialTheme.typography.titleMedium,
                 color = NeonCyan,
                 modifier = Modifier.padding(top = 20.dp)
             )
-            if (state.voiceState == VoiceState.DISCONNECTED) {
+            if (voiceState == VoiceState.DISCONNECTED) {
                 Text(
                     text = stringResource(R.string.home_idle_hint),
                     style = MaterialTheme.typography.bodyMedium,
@@ -122,7 +108,7 @@ fun HomeScreen(
             }
 
             AudioVisualizer(
-                state = state.voiceState,
+                state = voiceState,
                 modifier = Modifier.padding(top = 20.dp)
             )
 

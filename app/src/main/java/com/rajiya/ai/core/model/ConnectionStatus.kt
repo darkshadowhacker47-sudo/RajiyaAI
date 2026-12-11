@@ -3,10 +3,12 @@ package com.rajiya.ai.core.model
 import androidx.annotation.StringRes
 import com.rajiya.ai.R
 
-/** State of the link between the app and the Gemini API. */
+/** State of the Gemini API key / connection, shown as a status pill. */
 enum class ConnectionStatus(@StringRes val labelRes: Int) {
-    NOT_CONFIGURED(R.string.connection_not_configured),
-    CHECKING(R.string.connection_checking),
-    CONNECTED(R.string.connection_connected),
-    ERROR(R.string.connection_error)
+    NOT_SET(R.string.status_not_set),
+    SAVED(R.string.status_saved),
+    CHECKING(R.string.status_checking),
+    CONNECTED(R.string.status_connected),
+    REJECTED(R.string.status_rejected),
+    OFFLINE(R.string.status_offline)
 }

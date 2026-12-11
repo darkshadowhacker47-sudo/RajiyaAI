@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Needed from Phase 2 onward (Gemini API over HTTPS). -->
+    <!-- Gemini API over HTTPS. The only permission this build needs. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- RECORD_AUDIO is intentionally NOT declared yet; it is added in Phase 4 (voice). -->
 
     <application
         android:allowBackup="false"
@@ -15,6 +14,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.RajiyaAI">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

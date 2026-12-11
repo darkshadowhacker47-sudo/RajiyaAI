@@ -1,4 +1,4 @@
-# RAJIYA AI (Phase 1: foundation + home screen)
+# RAJIYA AI (Phases 1-3: foundation, API settings, Gemini text chat)
 
 Independent native Android project (Kotlin, Jetpack Compose, Material 3). No code, assets or
 dependencies are shared with any other project.
@@ -23,3 +23,11 @@ Note: `gradlew` / `gradle-wrapper.jar` are not included; Android Studio can gene
 - `ui/theme`     colors, typography, theme
 - `ui/components` reusable Compose pieces (orb, visualizer, buttons, chip, header)
 - `ui/home`, `ui/about`, `ui/placeholder` screens
+
+## Phases 2-3 additions
+- `data/settings`  SettingsStore: API key in EncryptedSharedPreferences, model/language in SharedPreferences
+- `data/gemini`    GeminiClient (HttpURLConnection + org.json), GeminiError, models, system prompt
+- `data/chat`      ChatMessage, ConversationStore (conversation.json in filesDir)
+- `ui/RajiyaViewModel` one activity-scoped ViewModel (settings, key status, chat)
+- `ui/settings`, `ui/chat` the two new screens
+Only the INTERNET permission is declared. Voice (Gemini Live) is still Phase 4.

@@ -6,10 +6,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import com.rajiya.ai.navigation.RajiyaNavHost
+import com.rajiya.ai.ui.RajiyaViewModel
 import com.rajiya.ai.ui.theme.RajiyaTheme
 
 class MainActivity : ComponentActivity() {
+    private val viewModel: RajiyaViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -18,7 +22,7 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             RajiyaTheme {
-                RajiyaNavHost()
+                RajiyaNavHost(viewModel = viewModel)
             }
         }
     }
