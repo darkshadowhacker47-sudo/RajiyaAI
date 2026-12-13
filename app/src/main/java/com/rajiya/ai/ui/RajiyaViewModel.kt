@@ -11,10 +11,14 @@ import com.rajiya.ai.data.gemini.AppSettings
 import com.rajiya.ai.data.gemini.GeminiClient
 import com.rajiya.ai.data.gemini.GeminiError
 import com.rajiya.ai.data.gemini.GeminiException
+import com.rajiya.ai.data.gemini.LiveModel
+import com.rajiya.ai.data.gemini.LiveVoice
 import com.rajiya.ai.data.gemini.ReplyLanguage
 import com.rajiya.ai.data.gemini.SystemPrompt
 import com.rajiya.ai.data.gemini.TextModel
 import com.rajiya.ai.data.settings.SettingsStore
+import com.rajiya.ai.voice.VoiceController
+import com.rajiya.ai.voice.VoiceError
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +54,9 @@ class RajiyaViewModel(app: Application) : AndroidViewModel(app) {
     private val client = GeminiClient()
 
     val settings: StateFlow<AppSettings> = settingsStore.settings
+
+    /** The only owner of the microphone, speaker and Live socket. */
+    val voice = VoiceController(app, viewModelScope)
 
     private val _key = MutableStateFlow(KeyUiState())
     val key: StateFlow<KeyUiState> = _key.asStateFlow()
@@ -90,6 +97,10 @@ class RajiyaViewModel(app: Application) : AndroidViewModel(app) {
     fun setModel(model: TextModel) = settingsStore.setModel(model)
 
     fun setLanguage(language: ReplyLanguage) = settingsStore.setLanguage(language)
+
+    fun setLiveModel(model: LiveModel) = settingsStore.setLiveModel(model)
+
+    fun setVoice(voice: LiveVoice) = settingsStore.setVoice(voice)
 
     fun onKeyDraftChange(value: String) {
         testJob?.cancel()
@@ -205,5 +216,31 @@ class RajiyaViewModel(app: Application) : AndroidViewModel(app) {
                 _chat.update { it.copy(isSending = false, error = GeminiError.Unknown(null)) }
             }
         }
+    }
+
+    // ---------- Voice ----------
+
+    /** Starts a live voice session. The UI has already made sure RECORD_AUDIO is granted. */
+    fun startVoice() {
+        if (!_key.value.loaded) return
+        val apiKey = savedKey
+        if (apiKey == null) {
+            voice.fail(VoiceError.MissingKey)
+            return
+        }
+        val current = settings.value
+        voice.start(VoiceController.Config(apiKey, current.liveModel, current.voice, current.language))
+    }
+
+    fun stopVoice() = voice.stop()
+
+    fun stopSpeaking() = voice.stopSpeaking()
+
+    /** Called when the app is no longer visible: the microphone must never stay open in the background. */
+    fun onAppBackgrounded() = voice.stop()
+
+    override fun onCleared() {
+        voice.release()
+        super.onCleared()
     }
 }

@@ -28,9 +28,6 @@
     <string name="cd_start_voice">Open voice assistant</string>
 
     <!-- Screens not built yet -->
-    <string name="coming_title">Not built yet</string>
-    <string name="phase_voice">Real-time Gemini Live voice is built in Phase 4.</string>
-    <string name="coming_note">This screen is only a navigation target for now. No fake functionality is shown.</string>
 
     <!-- About -->
     <string name="about_title">About RAJIYA AI</string>
@@ -94,4 +91,54 @@
     <string name="err_unknown">Unexpected error (%1$s).</string>
     <string name="err_unknown_generic">Unexpected error. Try again.</string>
     <string name="err_storage">Couldn\'t save the key to secure storage on this device.</string>
+
+    <!-- Live settings -->
+    <string name="settings_live_model_section">Live voice model</string>
+    <string name="live_model_desc">Fast, natural conversation. Recommended.</string>
+    <string name="live_model_ext_desc">Reasons in the background before answering. Better for hard questions, may feel slower.</string>
+    <string name="settings_voice_section">Assistant voice</string>
+
+    <!-- Voice screen -->
+    <string name="voice_title">Voice</string>
+    <string name="voice_hint_idle">Tap the button and just talk. RAJIYA listens continuously until you end the session.</string>
+    <string name="voice_btn_start">Start</string>
+    <string name="voice_btn_stop">End</string>
+    <string name="cd_voice_start">Start voice session</string>
+    <string name="cd_voice_stop">End voice session</string>
+    <string name="voice_stop_speaking">Stop speaking</string>
+    <string name="voice_mic_paused">Microphone is paused while RAJIYA speaks. Use headphones to interrupt by talking.</string>
+    <string name="voice_notice_going_away">This session will end soon. RAJIYA will try to reconnect automatically.</string>
+    <string name="voice_notice_reconnecting">Reconnecting to Gemini…</string>
+    <string name="voice_transcript_empty">Your conversation appears here as you talk.</string>
+    <string name="voice_you">You</string>
+    <string name="voice_assistant">RAJIYA</string>
+    <string name="voice_try_again">Try again</string>
+    <string name="voice_use_text_chat">Use text chat</string>
+    <string name="voice_use_standard_live">Use Gemini 3.8 Live</string>
+
+    <!-- Microphone permission -->
+    <string name="perm_title">Microphone access</string>
+    <string name="perm_body">RAJIYA needs your microphone so Gemini can hear you during a live voice conversation. Audio is streamed to Gemini only while a voice session is running, and the microphone is released when you end it, leave this screen or close the app.</string>
+    <string name="perm_continue">Continue</string>
+    <string name="perm_cancel">Not now</string>
+    <string name="perm_denied">Microphone permission was denied, so voice can\'t start.</string>
+    <string name="perm_denied_forever">Microphone permission is turned off for RAJIYA AI. Open the app settings and allow Microphone to use voice.</string>
+    <string name="perm_open_settings">Open app settings</string>
+    <string name="open_settings_failed">Couldn\'t open the app settings.</string>
+
+    <!-- Voice errors -->
+    <string name="verr_missing_key">No API key yet. Add your Gemini API key in Settings, then try again.</string>
+    <string name="verr_invalid_key">Gemini rejected the API key for live voice. Check it in Settings.</string>
+    <string name="verr_quota">Quota or rate limit reached for live voice. Wait a moment and try again.</string>
+    <string name="verr_model_unavailable">This live model isn\'t available for your key right now%1$s. Pick the other live model in Settings, or use text chat.</string>
+    <string name="verr_setup_rejected">Gemini refused the session setup%1$s. Try the other live model in Settings, or use text chat.</string>
+    <string name="verr_no_internet">Can\'t reach Gemini. Check your internet connection and try again.</string>
+    <string name="verr_connect_timeout">Connecting took too long. Check your connection and try again.</string>
+    <string name="verr_connection_lost">The connection dropped. Check your internet and try again.</string>
+    <string name="verr_session_limit">The live session reached its time limit. Start a new one to continue.</string>
+    <string name="verr_server_closed">Gemini ended the session%1$s. Try again.</string>
+    <string name="verr_mic_unavailable">The microphone couldn\'t be started. Another app may be using it. Close other recording apps and try again.</string>
+    <string name="verr_mic_blocked">The microphone is silent. Another app (or a call) may be using it, or it is muted at system level.</string>
+    <string name="verr_speaker_failed">Audio playback failed. Try again.</string>
+    <string name="verr_audio_focus">Another app took over the audio (for example a call or music), so the voice session ended.</string>
 </resources>

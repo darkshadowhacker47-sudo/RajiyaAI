@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Gemini API over HTTPS. The only permission this build needs. -->
+    <!-- Gemini API over HTTPS. Needed for Gemini. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Microphone for Gemini Live voice. Requested at runtime, only when the user taps the voice button. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
         android:allowBackup="false"

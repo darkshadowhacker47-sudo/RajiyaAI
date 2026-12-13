@@ -1,4 +1,4 @@
-# RAJIYA AI (Phases 1-3: foundation, API settings, Gemini text chat)
+# RAJIYA AI (Phases 1-4: foundation, API settings, text chat, Gemini Live voice)
 
 Independent native Android project (Kotlin, Jetpack Compose, Material 3). No code, assets or
 dependencies are shared with any other project.
@@ -30,4 +30,10 @@ Note: `gradlew` / `gradle-wrapper.jar` are not included; Android Studio can gene
 - `data/chat`      ChatMessage, ConversationStore (conversation.json in filesDir)
 - `ui/RajiyaViewModel` one activity-scoped ViewModel (settings, key status, chat)
 - `ui/settings`, `ui/chat` the two new screens
-Only the INTERNET permission is declared. Voice (Gemini Live) is still Phase 4.
+
+## Phase 4: Gemini Live voice
+- `voice/VoiceController`  owns mic, speaker, WebSocket (OkHttp) and session state; one session at a time
+- `voice/MicCapture`       AudioRecord 16 kHz mono PCM16, 40 ms chunks, VOICE_COMMUNICATION, AEC/NS when available
+- `voice/SpeakerPlayer`    AudioTrack 24 kHz mono PCM16 streaming playback with instant flush
+- `ui/voice/VoiceScreen`   orb, level visualizer, live transcript, start/stop, Stop speaking, error actions
+Permissions: INTERNET and RECORD_AUDIO (asked only when the user taps Start, after an explanation).

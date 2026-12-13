@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rajiya.ai.R
 import com.rajiya.ai.core.model.ConnectionStatus
+import com.rajiya.ai.data.gemini.LiveModel
+import com.rajiya.ai.data.gemini.LiveVoice
 import com.rajiya.ai.data.gemini.ReplyLanguage
 import com.rajiya.ai.data.gemini.TextModel
 import com.rajiya.ai.ui.RajiyaViewModel
@@ -219,6 +221,30 @@ fun SettingsScreen(viewModel: RajiyaViewModel, onBack: () -> Unit) {
                             title = stringResource(language.labelRes),
                             subtitle = null,
                             onClick = { viewModel.setLanguage(language) }
+                        )
+                    }
+                }
+
+                // ---- Live voice model ----
+                SectionCard(title = stringResource(R.string.settings_live_model_section)) {
+                    LiveModel.entries.forEach { model ->
+                        OptionRow(
+                            selected = settings.liveModel == model,
+                            title = model.displayName,
+                            subtitle = stringResource(model.descriptionRes),
+                            onClick = { viewModel.setLiveModel(model) }
+                        )
+                    }
+                }
+
+                // ---- Assistant voice ----
+                SectionCard(title = stringResource(R.string.settings_voice_section)) {
+                    LiveVoice.entries.forEach { voice ->
+                        OptionRow(
+                            selected = settings.voice == voice,
+                            title = voice.apiName,
+                            subtitle = voice.trait,
+                            onClick = { viewModel.setVoice(voice) }
                         )
                     }
                 }

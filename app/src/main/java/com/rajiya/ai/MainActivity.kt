@@ -14,6 +14,12 @@ import com.rajiya.ai.ui.theme.RajiyaTheme
 class MainActivity : ComponentActivity() {
     private val viewModel: RajiyaViewModel by viewModels()
 
+    override fun onStop() {
+        // Rotation also stops the activity; only a real move to the background ends the voice session.
+        if (!isChangingConfigurations) viewModel.onAppBackgrounded()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(

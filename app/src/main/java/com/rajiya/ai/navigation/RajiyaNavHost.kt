@@ -5,18 +5,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.rajiya.ai.R
 import com.rajiya.ai.ui.RajiyaViewModel
 import com.rajiya.ai.ui.about.AboutScreen
 import com.rajiya.ai.ui.chat.ChatScreen
 import com.rajiya.ai.ui.home.HomeScreen
-import com.rajiya.ai.ui.placeholder.NotBuiltYetScreen
+import com.rajiya.ai.ui.voice.VoiceScreen
 import com.rajiya.ai.ui.settings.SettingsScreen
 
 private fun NavHostController.openScreen(route: String) {
@@ -39,12 +37,16 @@ fun RajiyaNavHost(
     ) {
         composable(Routes.HOME) {
             val key by viewModel.key.collectAsStateWithLifecycle()
+            val voiceUi by viewModel.voice.ui.collectAsStateWithLifecycle()
+            val levelState = viewModel.voice.level.collectAsStateWithLifecycle()
             HomeScreen(
                 onOpenChat = { navController.openScreen(Routes.CHAT) },
                 onOpenVoice = { navController.openScreen(Routes.VOICE) },
                 onOpenSettings = { navController.openScreen(Routes.SETTINGS) },
                 onOpenAbout = { navController.openScreen(Routes.ABOUT) },
-                connection = key.status
+                connection = key.status,
+                voiceState = voiceUi.state,
+                level = { levelState.value }
             )
         }
         composable(Routes.CHAT) {
@@ -55,10 +57,14 @@ fun RajiyaNavHost(
             )
         }
         composable(Routes.VOICE) {
-            NotBuiltYetScreen(
-                title = stringResource(R.string.nav_voice),
-                description = stringResource(R.string.phase_voice),
-                onBack = { navController.popBackStack() }
+            VoiceScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onOpenSettings = { navController.openScreen(Routes.SETTINGS) },
+                onOpenChat = {
+                    navController.popBackStack()
+                    navController.openScreen(Routes.CHAT)
+                }
             )
         }
         composable(Routes.SETTINGS) {

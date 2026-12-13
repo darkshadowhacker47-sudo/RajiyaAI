@@ -2,7 +2,6 @@ package com.rajiya.ai.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -11,7 +10,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -24,11 +29,11 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.rajiya.ai.core.model.VoiceState
+import com.rajiya.ai.ui.theme.AlertAmber
 import com.rajiya.ai.ui.theme.ElectricBlue
 import com.rajiya.ai.ui.theme.MutedBlue
 import com.rajiya.ai.ui.theme.NeonCyan
 import com.rajiya.ai.ui.theme.ThinkingViolet
-import com.rajiya.ai.ui.theme.AlertAmber
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -49,31 +54,51 @@ private fun VoiceState.pulseMillis(): Int = when (this) {
     VoiceState.SPEAKING -> 1400
 }
 
+/** Ring rotation speed in degrees per second, before the audio level is added. */
+private fun VoiceState.baseSpeed(): Float = when (this) {
+    VoiceState.DISCONNECTED -> 10f
+    VoiceState.CONNECTING -> 90f
+    VoiceState.LISTENING -> 30f
+    VoiceState.THINKING -> 140f
+    VoiceState.SPEAKING -> 60f
+}
+
 /**
- * Central glowing AI orb. The motion is an ambient, state-dependent animation;
- * it does not claim to represent real audio levels (that comes with Phase 4).
+ * Central AI orb. Color, ring speed and breathing follow the voice [state]; the core size,
+ * glow and ring speed also follow the real audio [level] (0..1) read from the microphone or
+ * the assistant's playback. The level is read during drawing only, so it never recomposes.
  */
 @Composable
 fun AiOrb(
     state: VoiceState,
     modifier: Modifier = Modifier,
-    diameter: Dp = 260.dp
+    diameter: Dp = 260.dp,
+    level: () -> Float = { 0f }
 ) {
     val accent by animateColorAsState(
         targetValue = state.accentColor(),
         animationSpec = tween(500),
         label = "orbAccent"
     )
+    val currentState by rememberUpdatedState(state)
+    val currentLevel by rememberUpdatedState(level)
+    var angle by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(Unit) {
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = (now - last) / 1_000_000_000f
+            last = now
+            val speed = currentState.baseSpeed() + 160f * currentLevel().coerceIn(0f, 1f)
+            angle = (angle + dt * speed) % 360f
+        }
+    }
+
     val transition = rememberInfiniteTransition(label = "orb")
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing)),
-        label = "orbRotation"
-    )
     val pulse by transition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
+        initialValue = 0.94f,
+        targetValue = 1.06f,
         animationSpec = infiniteRepeatable(
             animation = tween(state.pulseMillis(), easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -82,22 +107,25 @@ fun AiOrb(
     )
 
     Canvas(modifier = modifier.size(diameter)) {
+        val lvl = currentLevel().coerceIn(0f, 1f)
+        val rotation = angle
         val c = center
         val r = this.size.minDimension / 2f
 
-        // Outer glow
+        // Outer glow grows with the level
+        val glowR = r * (0.9f + 0.1f * lvl)
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(accent.copy(alpha = 0.32f), Color.Transparent),
+                colors = listOf(accent.copy(alpha = 0.26f + 0.34f * lvl), Color.Transparent),
                 center = c,
-                radius = r
+                radius = glowR
             ),
-            radius = r,
+            radius = glowR,
             center = c
         )
 
-        // Glowing core
-        val coreR = r * 0.52f * pulse
+        // Glowing core: breathing plus level
+        val coreR = r * 0.52f * pulse * (1f + 0.30f * lvl)
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
@@ -160,14 +188,14 @@ fun AiOrb(
         rotate(degrees = rotation * 0.3f, pivot = c) {
             val tickCount = 72
             for (i in 0 until tickCount) {
-                val angle = (2 * PI * i / tickCount).toFloat()
+                val a = (2 * PI * i / tickCount).toFloat()
                 val long = i % 6 == 0
                 val inner = r * (if (long) 0.94f else 0.96f)
                 val outer = r * 0.99f
                 drawLine(
                     color = accent.copy(alpha = if (long) 0.8f else 0.35f),
-                    start = Offset(c.x + cos(angle) * inner, c.y + sin(angle) * inner),
-                    end = Offset(c.x + cos(angle) * outer, c.y + sin(angle) * outer),
+                    start = Offset(c.x + cos(a) * inner, c.y + sin(a) * inner),
+                    end = Offset(c.x + cos(a) * outer, c.y + sin(a) * outer),
                     strokeWidth = 1.dp.toPx()
                 )
             }

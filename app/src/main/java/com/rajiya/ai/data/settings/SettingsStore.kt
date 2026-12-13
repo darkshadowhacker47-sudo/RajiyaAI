@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.rajiya.ai.data.gemini.AppSettings
+import com.rajiya.ai.data.gemini.LiveModel
+import com.rajiya.ai.data.gemini.LiveVoice
 import com.rajiya.ai.data.gemini.ReplyLanguage
 import com.rajiya.ai.data.gemini.TextModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +36,16 @@ class SettingsStore(context: Context) {
         _settings.value = _settings.value.copy(language = language)
     }
 
+    fun setLiveModel(model: LiveModel) {
+        prefs.edit().putString(KEY_LIVE_MODEL, model.name).apply()
+        _settings.value = _settings.value.copy(liveModel = model)
+    }
+
+    fun setVoice(voice: LiveVoice) {
+        prefs.edit().putString(KEY_VOICE, voice.name).apply()
+        _settings.value = _settings.value.copy(voice = voice)
+    }
+
     /** Blocking (Keystore access): call from a background dispatcher. */
     fun readApiKey(): String? =
         try {
@@ -55,7 +67,9 @@ class SettingsStore(context: Context) {
 
     private fun readSettings() = AppSettings(
         model = TextModel.fromName(prefs.getString(KEY_MODEL, null)),
-        language = ReplyLanguage.fromName(prefs.getString(KEY_LANGUAGE, null))
+        language = ReplyLanguage.fromName(prefs.getString(KEY_LANGUAGE, null)),
+        liveModel = LiveModel.fromName(prefs.getString(KEY_LIVE_MODEL, null)),
+        voice = LiveVoice.fromName(prefs.getString(KEY_VOICE, null))
     )
 
     private fun openSecurePrefs(): SharedPreferences? {
@@ -90,6 +104,8 @@ class SettingsStore(context: Context) {
         const val SECURE_FILE = "rajiya_secure"
         const val KEY_MODEL = "text_model"
         const val KEY_LANGUAGE = "reply_language"
+        const val KEY_LIVE_MODEL = "live_model"
+        const val KEY_VOICE = "live_voice"
         const val KEY_API = "gemini_api_key"
     }
 }

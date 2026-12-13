@@ -33,9 +33,50 @@ enum class ReplyLanguage(@StringRes val labelRes: Int, val speechTag: String?) {
     }
 }
 
+/**
+ * Gemini Live models. IDs checked against ai.google.dev/gemini-api/docs/live-api on 2026-12-12.
+ * Neither accepts thinkingConfig in setup, so none is ever sent.
+ */
+enum class LiveModel(val id: String, val displayName: String, @StringRes val descriptionRes: Int) {
+    GEMINI_3_8_LIVE("gemini-3.8-live", "Gemini 3.8 Live", R.string.live_model_desc),
+    GEMINI_3_8_LIVE_EXTENDED(
+        "gemini-3.8-live-extended-thinking",
+        "Gemini 3.8 Live Extended Thinking",
+        R.string.live_model_ext_desc
+    );
+
+    companion object {
+        val DEFAULT = GEMINI_3_8_LIVE
+        fun fromName(name: String?): LiveModel = entries.firstOrNull { it.name == name } ?: DEFAULT
+    }
+}
+
+/** A hand-picked subset of the 30 prebuilt Live voices (names and traits from the official voice table). */
+enum class LiveVoice(val apiName: String, val trait: String) {
+    PUCK("Puck", "Upbeat, male (default)"),
+    KORE("Kore", "Firm, female"),
+    CHARON("Charon", "Informative, male"),
+    AOEDE("Aoede", "Breezy, female"),
+    FENRIR("Fenrir", "Excitable, male"),
+    LEDA("Leda", "Youthful, female"),
+    ORUS("Orus", "Firm, male"),
+    ZEPHYR("Zephyr", "Bright, female"),
+    SULAFAT("Sulafat", "Warm, female"),
+    ACHIRD("Achird", "Friendly, male"),
+    UMBRIEL("Umbriel", "Easy-going, male"),
+    GACRUX("Gacrux", "Mature, female");
+
+    companion object {
+        val DEFAULT = PUCK
+        fun fromName(name: String?): LiveVoice = entries.firstOrNull { it.name == name } ?: DEFAULT
+    }
+}
+
 data class AppSettings(
     val model: TextModel = TextModel.DEFAULT,
-    val language: ReplyLanguage = ReplyLanguage.DEFAULT
+    val language: ReplyLanguage = ReplyLanguage.DEFAULT,
+    val liveModel: LiveModel = LiveModel.DEFAULT,
+    val voice: LiveVoice = LiveVoice.DEFAULT
 )
 
 object SystemPrompt {
@@ -44,6 +85,10 @@ object SystemPrompt {
             "Bangla, English, and Banglish, and respond in the user's preferred language. You are helpful, " +
             "polite, intelligent, and conversational. Your goal is to make the user's experience feel like " +
             "talking to a real personal AI assistant."
+
+    fun buildVoice(language: ReplyLanguage): String =
+        build(language) + " You are speaking out loud in a live voice conversation: keep replies short, " +
+            "natural and conversational, and do not use markdown, lists or emoji."
 
     fun build(language: ReplyLanguage): String = BASE + " " + when (language) {
         ReplyLanguage.SAME_AS_USER ->

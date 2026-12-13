@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import com.rajiya.ai.R
 import com.rajiya.ai.core.model.ConnectionStatus
 import com.rajiya.ai.data.gemini.GeminiError
+import com.rajiya.ai.voice.VoiceError
 import com.rajiya.ai.ui.theme.AlertAmber
 import com.rajiya.ai.ui.theme.ElectricBlue
 import com.rajiya.ai.ui.theme.ErrorRed
@@ -62,3 +63,23 @@ fun rajiyaTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedLabelColor = NeonCyan,
     unfocusedLabelColor = MutedBlue
 )
+
+private fun detail(reason: String?): String = if (reason.isNullOrBlank()) "" else " ($reason)"
+
+/** Human-readable text for a voice error. Never contains the API key. */
+fun Context.voiceErrorText(error: VoiceError): String = when (error) {
+    VoiceError.MissingKey -> getString(R.string.verr_missing_key)
+    VoiceError.InvalidKey -> getString(R.string.verr_invalid_key)
+    VoiceError.Quota -> getString(R.string.verr_quota)
+    is VoiceError.ModelUnavailable -> getString(R.string.verr_model_unavailable, detail(error.reason))
+    is VoiceError.SetupRejected -> getString(R.string.verr_setup_rejected, detail(error.reason))
+    VoiceError.NoInternet -> getString(R.string.verr_no_internet)
+    VoiceError.ConnectTimeout -> getString(R.string.verr_connect_timeout)
+    VoiceError.ConnectionLost -> getString(R.string.verr_connection_lost)
+    VoiceError.SessionLimit -> getString(R.string.verr_session_limit)
+    is VoiceError.ServerClosed -> getString(R.string.verr_server_closed, detail(error.reason))
+    VoiceError.MicUnavailable -> getString(R.string.verr_mic_unavailable)
+    VoiceError.MicBlocked -> getString(R.string.verr_mic_blocked)
+    VoiceError.SpeakerFailed -> getString(R.string.verr_speaker_failed)
+    VoiceError.AudioFocusLost -> getString(R.string.verr_audio_focus)
+}

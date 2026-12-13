@@ -43,7 +43,8 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
     connection: ConnectionStatus,
-    voiceState: VoiceState = VoiceState.DISCONNECTED
+    voiceState: VoiceState = VoiceState.DISCONNECTED,
+    level: () -> Float = { 0f }
 ) {
     RajiyaBackground {
         Column(
@@ -89,7 +90,7 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            AiOrb(state = voiceState, diameter = 260.dp)
+            AiOrb(state = voiceState, diameter = 260.dp, level = level)
 
             Text(
                 text = stringResource(voiceState.labelRes).uppercase(),
@@ -109,6 +110,7 @@ fun HomeScreen(
 
             AudioVisualizer(
                 state = voiceState,
+                level = level,
                 modifier = Modifier.padding(top = 20.dp)
             )
 
