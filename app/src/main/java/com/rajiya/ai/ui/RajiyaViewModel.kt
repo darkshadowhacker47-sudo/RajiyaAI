@@ -12,6 +12,7 @@ import com.rajiya.ai.data.gemini.GeminiClient
 import com.rajiya.ai.data.gemini.GeminiError
 import com.rajiya.ai.data.gemini.GeminiException
 import com.rajiya.ai.data.gemini.LiveModel
+import com.rajiya.ai.data.gemini.ModelsUiState
 import com.rajiya.ai.data.gemini.LiveVoice
 import com.rajiya.ai.data.gemini.ReplyLanguage
 import com.rajiya.ai.data.gemini.SystemPrompt
@@ -42,6 +43,8 @@ data class KeyUiState(
 data class ChatUiState(
     val messages: List<ChatMessage> = emptyList(),
     val isSending: Boolean = false,
+    /** Partial answer while streaming. Never persisted; dropped if the request fails. */
+    val streamingText: String? = null,
     val error: GeminiError? = null,
     val loaded: Boolean = false
 )
@@ -64,9 +67,13 @@ class RajiyaViewModel(app: Application) : AndroidViewModel(app) {
     private val _chat = MutableStateFlow(ChatUiState())
     val chat: StateFlow<ChatUiState> = _chat.asStateFlow()
 
+    private val _models = MutableStateFlow(ModelsUiState())
+    val models: StateFlow<ModelsUiState> = _models.asStateFlow()
+
     private var savedKey: String? = null
     private var sendJob: Job? = null
     private var testJob: Job? = null
+    private var modelsJob: Job? = null
 
     // Conflated channel + single consumer keeps disk writes ordered and drops stale snapshots.
     private val saveRequests = Channel<List<ChatMessage>>(Channel.CONFLATED)
@@ -89,6 +96,7 @@ class RajiyaViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             _chat.update { it.copy(messages = messages, loaded = true) }
+            if (storedKey != null) refreshModels(storedKey)
         }
     }
 
@@ -125,6 +133,8 @@ class RajiyaViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             savedKey = value.ifEmpty { null }
+            val keyNow = savedKey
+            if (keyNow != null) refreshModels(keyNow) else clearModels()
             _key.update {
                 it.copy(
                     draft = value,
@@ -148,6 +158,7 @@ class RajiyaViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 client.testConnection(candidate)
                 _key.update { it.copy(status = ConnectionStatus.CONNECTED, detail = null) }
+                refreshModels(candidate)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: GeminiException) {
@@ -187,7 +198,7 @@ class RajiyaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun newConversation() {
         sendJob?.cancel()
-        _chat.update { it.copy(messages = emptyList(), isSending = false, error = null) }
+        _chat.update { it.copy(messages = emptyList(), isSending = false, streamingText = null, error = null) }
         saveRequests.trySend(emptyList())
     }
 
@@ -197,25 +208,56 @@ class RajiyaViewModel(app: Application) : AndroidViewModel(app) {
             val history = _chat.value.messages
             val apiKey = savedKey
             val current = settings.value
+            val answer = StringBuilder()
             try {
                 if (apiKey == null) throw GeminiException(GeminiError.MissingKey)
-                val reply = client.generate(apiKey, current.model, SystemPrompt.build(current.language), history)
-                val answer = ChatMessage(UUID.randomUUID().toString(), ChatRole.MODEL, reply, System.currentTimeMillis())
-                val updated = _chat.value.messages + answer
-                _chat.update { it.copy(messages = updated, isSending = false, error = null) }
+                client.streamGenerate(apiKey, current.model, SystemPrompt.build(current.language), history) { delta ->
+                    answer.append(delta)
+                    _chat.update { it.copy(streamingText = answer.toString()) }
+                }
+                val text = answer.toString().trim()
+                if (text.isEmpty()) throw GeminiException(GeminiError.EmptyResponse)
+                val reply = ChatMessage(UUID.randomUUID().toString(), ChatRole.MODEL, text, System.currentTimeMillis())
+                val updated = _chat.value.messages + reply
+                _chat.update { it.copy(messages = updated, isSending = false, streamingText = null, error = null) }
                 saveRequests.trySend(updated)
                 _key.update { it.copy(status = ConnectionStatus.CONNECTED, detail = null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: GeminiException) {
-                _chat.update { it.copy(isSending = false, error = e.error) }
+                // The partial answer is dropped; the user can Retry.
+                _chat.update { it.copy(isSending = false, streamingText = null, error = e.error) }
                 if (e.error == GeminiError.InvalidKey) {
                     _key.update { it.copy(status = ConnectionStatus.REJECTED, detail = GeminiError.InvalidKey) }
                 }
             } catch (e: Exception) {
-                _chat.update { it.copy(isSending = false, error = GeminiError.Unknown(null)) }
+                _chat.update { it.copy(isSending = false, streamingText = null, error = GeminiError.Unknown(null)) }
             }
         }
+    }
+
+    // ---------- Model availability ----------
+
+    private fun refreshModels(apiKey: String) {
+        modelsJob?.cancel()
+        modelsJob = viewModelScope.launch {
+            _models.update { it.copy(checking = true, error = null) }
+            try {
+                val list = client.listModels(apiKey)
+                _models.value = ModelsUiState(models = list)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GeminiException) {
+                _models.value = ModelsUiState(error = e.error)
+            } catch (e: Exception) {
+                _models.value = ModelsUiState(error = GeminiError.Unknown(null))
+            }
+        }
+    }
+
+    private fun clearModels() {
+        modelsJob?.cancel()
+        _models.value = ModelsUiState()
     }
 
     // ---------- Voice ----------
@@ -234,7 +276,9 @@ class RajiyaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopVoice() = voice.stop()
 
-    fun stopSpeaking() = voice.stopSpeaking()
+    fun toggleMute() = voice.setMuted(!voice.ui.value.muted)
+
+    fun interrupt() = voice.interrupt()
 
     /** Called when the app is no longer visible: the microphone must never stay open in the background. */
     fun onAppBackgrounded() = voice.stop()

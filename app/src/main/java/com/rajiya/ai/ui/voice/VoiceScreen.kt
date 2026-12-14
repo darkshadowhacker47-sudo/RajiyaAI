@@ -8,13 +8,10 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.Settings
+import android.provider.Settings as AndroidSettings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,8 +24,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -48,14 +43,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
@@ -67,13 +59,14 @@ import com.rajiya.ai.data.gemini.LiveModel
 import com.rajiya.ai.ui.RajiyaViewModel
 import com.rajiya.ai.ui.components.AiOrb
 import com.rajiya.ai.ui.components.AudioVisualizer
+import com.rajiya.ai.ui.components.GlassCard
+import com.rajiya.ai.ui.components.HaloButton
+import com.rajiya.ai.ui.components.NeonIconButton
 import com.rajiya.ai.ui.components.RajiyaBackground
 import com.rajiya.ai.ui.components.ScreenHeader
+import com.rajiya.ai.ui.components.StatusChip
 import com.rajiya.ai.ui.components.voiceErrorText
-import com.rajiya.ai.voice.TranscriptLine
-import com.rajiya.ai.voice.TranscriptRole
-import com.rajiya.ai.voice.VoiceError
-import com.rajiya.ai.voice.VoiceNotice
+import com.rajiya.ai.ui.theme.AlertAmber
 import com.rajiya.ai.ui.theme.ElectricBlue
 import com.rajiya.ai.ui.theme.ErrorRed
 import com.rajiya.ai.ui.theme.IceWhite
@@ -81,6 +74,10 @@ import com.rajiya.ai.ui.theme.MutedBlue
 import com.rajiya.ai.ui.theme.NavySurface
 import com.rajiya.ai.ui.theme.NeonCyan
 import com.rajiya.ai.ui.theme.VoidBlack
+import com.rajiya.ai.voice.TranscriptLine
+import com.rajiya.ai.voice.TranscriptRole
+import com.rajiya.ai.voice.VoiceError
+import com.rajiya.ai.voice.VoiceNotice
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -88,9 +85,14 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+/**
+ * Live voice screen. With [autoStart] (Home and Chat mic buttons) the session starts as soon as the
+ * screen opens, after the microphone explanation dialog if the permission isn't granted yet.
+ */
 @Composable
 fun VoiceScreen(
     viewModel: RajiyaViewModel,
+    autoStart: Boolean,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenChat: () -> Unit
@@ -105,6 +107,7 @@ fun VoiceScreen(
     var showRationale by rememberSaveable { mutableStateOf(false) }
     var denied by rememberSaveable { mutableStateOf(false) }
     var deniedForever by rememberSaveable { mutableStateOf(false) }
+    var autoStartHandled by rememberSaveable { mutableStateOf(false) }
 
     val active = ui.state != VoiceState.DISCONNECTED
 
@@ -146,8 +149,16 @@ fun VoiceScreen(
         }
     }
 
+    // One-tap voice: start once when opened from a mic button.
+    LaunchedEffect(autoStart) {
+        if (autoStart && !autoStartHandled) {
+            autoStartHandled = true
+            if (ui.state == VoiceState.DISCONNECTED) onStartTapped()
+        }
+    }
+
     fun openAppSettings() {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+        val intent = Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
         try {
             context.startActivity(intent)
         } catch (e: ActivityNotFoundException) {
@@ -205,7 +216,7 @@ fun VoiceScreen(
                     .fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                AiOrb(state = ui.state, diameter = 190.dp, level = { levelState.value })
+                AiOrb(state = ui.state, diameter = 180.dp, level = { levelState.value })
                 Text(
                     text = stringResource(ui.state.labelRes).uppercase(),
                     style = MaterialTheme.typography.titleMedium,
@@ -213,10 +224,19 @@ fun VoiceScreen(
                     modifier = Modifier.padding(top = 8.dp)
                 )
 
+                if (active && ui.muted) {
+                    StatusChip(
+                        text = stringResource(R.string.voice_muted_chip),
+                        color = AlertAmber,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+
                 val hint = when {
                     ui.notice == VoiceNotice.GOING_AWAY -> stringResource(R.string.voice_notice_going_away)
                     ui.notice == VoiceNotice.RECONNECTING -> stringResource(R.string.voice_notice_reconnecting)
                     ui.micPaused -> stringResource(R.string.voice_mic_paused)
+                    active && !ui.longSessions -> stringResource(R.string.voice_short_sessions)
                     !active && ui.error == null && !denied && ui.transcript.isEmpty() ->
                         stringResource(R.string.voice_hint_idle)
                     else -> null
@@ -245,12 +265,13 @@ fun VoiceScreen(
                 )
             }
 
-            if (ui.error != null) {
+            val error = ui.error
+            if (error != null) {
                 ErrorCard(
-                    error = ui.error!!,
-                    message = context.voiceErrorText(ui.error!!),
+                    error = error,
+                    message = context.voiceErrorText(error),
                     canUseStandardModel = settings.liveModel == LiveModel.GEMINI_3_8_LIVE_EXTENDED &&
-                        (ui.error is VoiceError.ModelUnavailable || ui.error is VoiceError.SetupRejected),
+                        (error is VoiceError.ModelUnavailable || error is VoiceError.SetupRejected),
                     onTryAgain = ::onStartTapped,
                     onUseStandardModel = {
                         viewModel.setLiveModel(LiveModel.GEMINI_3_8_LIVE)
@@ -268,49 +289,65 @@ fun VoiceScreen(
                 )
             }
 
-            Column(
+            // Controls: Mute | Start/Stop | Interrupt
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp, bottom = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.Bottom
             ) {
-                if (ui.state == VoiceState.SPEAKING) {
-                    OutlinedButton(onClick = viewModel::stopSpeaking) {
-                        Text(stringResource(R.string.voice_stop_speaking))
-                    }
+                NeonIconButton(
+                    label = stringResource(if (ui.muted) R.string.voice_unmute else R.string.voice_mute),
+                    onClick = viewModel::toggleMute,
+                    enabled = active,
+                    accent = if (ui.muted) AlertAmber else NeonCyan
+                ) {
+                    Icon(
+                        painter = painterResource(if (ui.muted) R.drawable.ic_mic_off else R.drawable.ic_mic),
+                        contentDescription = stringResource(
+                            if (ui.muted) R.string.cd_voice_unmute else R.string.cd_voice_mute
+                        ),
+                        tint = if (ui.muted) AlertAmber else NeonCyan
+                    )
                 }
-                MainVoiceButton(
-                    active = active,
-                    onClick = { if (active) viewModel.stopVoice() else onStartTapped() }
-                )
-                Text(
-                    text = stringResource(if (active) R.string.voice_btn_stop else R.string.voice_btn_start).uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (active) ErrorRed else NeonCyan
-                )
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HaloButton(
+                        onClick = { if (active) viewModel.stopVoice() else onStartTapped() },
+                        gradient = if (active) listOf(ErrorRed, Color(0xFFB0264A)) else listOf(NeonCyan, ElectricBlue),
+                        halo = if (active) ErrorRed else NeonCyan,
+                        level = { levelState.value }
+                    ) {
+                        Icon(
+                            painter = painterResource(if (active) R.drawable.ic_stop else R.drawable.ic_mic),
+                            contentDescription = stringResource(
+                                if (active) R.string.cd_voice_stop else R.string.cd_voice_start
+                            ),
+                            tint = if (active) Color.White else VoidBlack,
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+                    Text(
+                        text = stringResource(if (active) R.string.voice_btn_stop else R.string.voice_btn_start).uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (active) ErrorRed else NeonCyan
+                    )
+                }
+
+                NeonIconButton(
+                    label = stringResource(R.string.voice_interrupt),
+                    onClick = viewModel::interrupt,
+                    enabled = ui.state == VoiceState.SPEAKING
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_volume_off),
+                        contentDescription = stringResource(R.string.cd_voice_interrupt),
+                        tint = NeonCyan
+                    )
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun MainVoiceButton(active: Boolean, onClick: () -> Unit) {
-    val colors = if (active) listOf(ErrorRed, Color(0xFFB0264A)) else listOf(NeonCyan, ElectricBlue)
-    Box(
-        modifier = Modifier
-            .size(88.dp)
-            .clip(CircleShape)
-            .background(Brush.linearGradient(colors))
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            painter = painterResource(if (active) R.drawable.ic_stop else R.drawable.ic_mic),
-            contentDescription = stringResource(if (active) R.string.cd_voice_stop else R.string.cd_voice_start),
-            tint = if (active) Color.White else VoidBlack,
-            modifier = Modifier.size(36.dp)
-        )
     }
 }
 
@@ -368,15 +405,7 @@ private fun ErrorCard(
     onOpenSettings: () -> Unit,
     onUseTextChat: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, ErrorRed.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-            .background(ErrorRed.copy(alpha = 0.08f))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), tint = ErrorRed, padding = 12.dp) {
         Text(text = message, style = MaterialTheme.typography.bodyMedium, color = IceWhite)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = if (canUseStandardModel) onUseStandardModel else onTryAgain) {
@@ -403,15 +432,7 @@ private fun PermissionCard(
     onTryAgain: () -> Unit,
     onUseTextChat: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, ErrorRed.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-            .background(ErrorRed.copy(alpha = 0.08f))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), tint = ErrorRed, padding = 12.dp) {
         Text(
             text = stringResource(if (forever) R.string.perm_denied_forever else R.string.perm_denied),
             style = MaterialTheme.typography.bodyMedium,

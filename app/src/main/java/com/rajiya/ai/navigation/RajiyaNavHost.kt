@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -41,7 +43,7 @@ fun RajiyaNavHost(
             val levelState = viewModel.voice.level.collectAsStateWithLifecycle()
             HomeScreen(
                 onOpenChat = { navController.openScreen(Routes.CHAT) },
-                onOpenVoice = { navController.openScreen(Routes.VOICE) },
+                onOpenVoice = { navController.openScreen(Routes.VOICE_START) },
                 onOpenSettings = { navController.openScreen(Routes.SETTINGS) },
                 onOpenAbout = { navController.openScreen(Routes.ABOUT) },
                 connection = key.status,
@@ -53,12 +55,17 @@ fun RajiyaNavHost(
             ChatScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
-                onOpenSettings = { navController.openScreen(Routes.SETTINGS) }
+                onOpenSettings = { navController.openScreen(Routes.SETTINGS) },
+                onOpenVoice = { navController.openScreen(Routes.VOICE_START) }
             )
         }
-        composable(Routes.VOICE) {
+        composable(
+            route = Routes.VOICE_PATTERN,
+            arguments = listOf(navArgument(Routes.VOICE_ARG) { type = NavType.BoolType; defaultValue = false })
+        ) { entry ->
             VoiceScreen(
                 viewModel = viewModel,
+                autoStart = entry.arguments?.getBoolean(Routes.VOICE_ARG) ?: false,
                 onBack = { navController.popBackStack() },
                 onOpenSettings = { navController.openScreen(Routes.SETTINGS) },
                 onOpenChat = {

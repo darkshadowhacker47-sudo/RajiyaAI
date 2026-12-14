@@ -37,3 +37,6 @@ Note: `gradlew` / `gradle-wrapper.jar` are not included; Android Studio can gene
 - `voice/SpeakerPlayer`    AudioTrack 24 kHz mono PCM16 streaming playback with instant flush
 - `ui/voice/VoiceScreen`   orb, level visualizer, live transcript, start/stop, Stop speaking, error actions
 Permissions: INTERNET and RECORD_AUDIO (asked only when the user taps Start, after an explanation).
+
+## Release build
+See RELEASE.md for the signed release APK steps (optional signing via keystore.properties).

@@ -48,11 +48,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rajiya.ai.R
 import com.rajiya.ai.core.model.ConnectionStatus
+import com.rajiya.ai.data.gemini.Availability
+import com.rajiya.ai.data.gemini.GenerationMethod
 import com.rajiya.ai.data.gemini.LiveModel
 import com.rajiya.ai.data.gemini.LiveVoice
 import com.rajiya.ai.data.gemini.ReplyLanguage
 import com.rajiya.ai.data.gemini.TextModel
 import com.rajiya.ai.ui.RajiyaViewModel
+import com.rajiya.ai.ui.components.GlassCard
 import com.rajiya.ai.ui.components.RajiyaBackground
 import com.rajiya.ai.ui.components.ScreenHeader
 import com.rajiya.ai.ui.components.StatusChip
@@ -61,10 +64,10 @@ import com.rajiya.ai.ui.components.errorText
 import com.rajiya.ai.ui.components.rajiyaTextFieldColors
 import com.rajiya.ai.ui.theme.AlertAmber
 import com.rajiya.ai.ui.theme.ElectricBlue
+import com.rajiya.ai.ui.theme.SignalGreen
 import com.rajiya.ai.ui.theme.ErrorRed
 import com.rajiya.ai.ui.theme.IceWhite
 import com.rajiya.ai.ui.theme.MutedBlue
-import com.rajiya.ai.ui.theme.NavySurface
 import com.rajiya.ai.ui.theme.NeonCyan
 import com.rajiya.ai.ui.theme.VoidBlack
 
@@ -74,6 +77,7 @@ private const val AI_STUDIO_KEY_URL = "https://aistudio.google.com/app/apikey"
 fun SettingsScreen(viewModel: RajiyaViewModel, onBack: () -> Unit) {
     val key by viewModel.key.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val models by viewModel.models.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var keyVisible by rememberSaveable { mutableStateOf(false) }
 
@@ -208,6 +212,8 @@ fun SettingsScreen(viewModel: RajiyaViewModel, onBack: () -> Unit) {
                             selected = settings.model == model,
                             title = model.displayName,
                             subtitle = stringResource(model.descriptionRes),
+                            availability = models.availabilityOf(model.id, GenerationMethod.TEXT),
+                            checkFailed = models.error != null,
                             onClick = { viewModel.setModel(model) }
                         )
                     }
@@ -220,6 +226,7 @@ fun SettingsScreen(viewModel: RajiyaViewModel, onBack: () -> Unit) {
                             selected = settings.language == language,
                             title = stringResource(language.labelRes),
                             subtitle = null,
+                            availability = null,
                             onClick = { viewModel.setLanguage(language) }
                         )
                     }
@@ -232,6 +239,8 @@ fun SettingsScreen(viewModel: RajiyaViewModel, onBack: () -> Unit) {
                             selected = settings.liveModel == model,
                             title = model.displayName,
                             subtitle = stringResource(model.descriptionRes),
+                            availability = models.availabilityOf(model.id, GenerationMethod.LIVE),
+                            checkFailed = models.error != null,
                             onClick = { viewModel.setLiveModel(model) }
                         )
                     }
@@ -244,6 +253,7 @@ fun SettingsScreen(viewModel: RajiyaViewModel, onBack: () -> Unit) {
                             selected = settings.voice == voice,
                             title = voice.apiName,
                             subtitle = voice.trait,
+                            availability = null,
                             onClick = { viewModel.setVoice(voice) }
                         )
                     }
@@ -264,14 +274,7 @@ fun SettingsScreen(viewModel: RajiyaViewModel, onBack: () -> Unit) {
 
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(NavySurface.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
-            .border(1.dp, ElectricBlue.copy(alpha = 0.3f), RoundedCornerShape(20.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = title.uppercase(),
             style = MaterialTheme.typography.labelLarge,
@@ -286,7 +289,9 @@ private fun OptionRow(
     selected: Boolean,
     title: String,
     subtitle: String?,
-    onClick: () -> Unit
+    availability: Availability?,
+    onClick: () -> Unit,
+    checkFailed: Boolean = false
 ) {
     Row(
         modifier = Modifier
@@ -304,6 +309,23 @@ private fun OptionRow(
             Text(text = title, style = MaterialTheme.typography.bodyLarge, color = IceWhite)
             if (subtitle != null) {
                 Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = MutedBlue)
+            }
+            if (availability != null) {
+                val (label, color) = when (availability) {
+                    Availability.AVAILABLE -> stringResource(R.string.avail_available) to SignalGreen
+                    Availability.NOT_LISTED -> stringResource(R.string.avail_not_listed) to ErrorRed
+                    Availability.NO_METHOD -> stringResource(R.string.avail_no_method) to AlertAmber
+                    Availability.CHECKING -> stringResource(R.string.avail_checking) to MutedBlue
+                    Availability.UNKNOWN -> stringResource(
+                        if (checkFailed) R.string.avail_failed else R.string.avail_unknown
+                    ) to MutedBlue
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = color,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
             }
         }
     }

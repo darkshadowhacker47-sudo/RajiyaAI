@@ -39,8 +39,9 @@ import org.json.JSONObject
  * conversation. At most one session exists at a time; every resource is released in [teardown].
  *
  * Threads: OkHttp reader thread (server messages), mic thread, speaker thread, main thread (UI).
- * Session fields are guarded by [lock]; turn/playback fields by [turnLock]. Lock order is
- * always turnLock -> SpeakerPlayer's internal lock, never the reverse.
+ * Session fields are guarded by [lock]; turn/playback fields by [turnLock]; microphone sending
+ * and the mute flag by [sendLock]. Lock order is turnLock -> SpeakerPlayer's lock, never the reverse,
+ * and [sendLock] is never held while taking another lock.
  */
 class VoiceController(
     context: Context,
@@ -52,6 +53,12 @@ class VoiceController(
         val voice: LiveVoice,
         val language: ReplyLanguage
     )
+
+    /**
+     * Shape of the setup message. [nested] puts responseModalities/speechConfig inside generationConfig;
+     * [minimal] drops sessionResumption and contextWindowCompression.
+     */
+    private data class SetupVariant(val nested: Boolean, val minimal: Boolean)
 
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(AudioManager::class.java)
@@ -75,16 +82,22 @@ class VoiceController(
     private var config: Config? = null
     private var connGeneration = 0
     @Volatile private var socket: WebSocket? = null
-    private var nestedSchema = false
-    private var schemaRetried = false
+    private var variant = SetupVariant(nested = false, minimal = false)
+    private var triedVariants = mutableSetOf<SetupVariant>()
+    private var lastWorkingVariant: SetupVariant? = null // remembered across sessions of this controller
     private var resumeHandle: String? = null
     private var resumeAttempts = 0
+    private var readySinceNanos = 0L
     @Volatile private var goAwayReceived = false
     private var micStarted = false
     private var setupTimeout: Job? = null
     private var mic: MicCapture? = null
     private var speaker: SpeakerPlayer? = null
     private var focusRequest: AudioFocusRequest? = null
+
+    // ---- microphone send state (guarded by sendLock) ----
+    private val sendLock = Any()
+    private var muted = false
 
     // ---- turn / playback state (guarded by turnLock) ----
     private val turnLock = Any()
@@ -111,17 +124,18 @@ class VoiceController(
             if (active) return
             active = true
             config = cfg
-            nestedSchema = false
-            schemaRetried = false
+            variant = lastWorkingVariant ?: SetupVariant(nested = false, minimal = false)
+            triedVariants = mutableSetOf(variant)
             resumeHandle = null
             resumeAttempts = 0
             goAwayReceived = false
             ready = false
             micStarted = false
         }
+        synchronized(sendLock) { muted = false }
         resetTurnState()
         _level.value = 0f
-        _ui.value = VoiceUiState(state = VoiceState.CONNECTING)
+        _ui.value = VoiceUiState(state = VoiceState.CONNECTING, longSessions = !variant.minimal)
 
         if (!requestAudioFocus()) {
             teardown(VoiceError.AudioFocusLost)
@@ -154,21 +168,26 @@ class VoiceController(
         connect()
     }
 
-    /** Ends the session by the user's choice and releases the microphone and speaker. */
+    /** Stop: ends the session by the user's choice and releases the microphone and speaker. */
     fun stop() = teardown(null)
 
-    /** Reports an error without a session (for example: no API key yet). */
-    fun fail(error: VoiceError) {
-        if (active) return
-        _ui.value = VoiceUiState(error = error)
+    /**
+     * Mute / unmute. Muting stops all microphone audio from being sent and tells the server the
+     * audio stream ended (realtimeInput.audioStreamEnd). Unmuting simply starts sending audio again,
+     * which reopens the stream.
+     */
+    fun setMuted(value: Boolean) {
+        if (!active) return
+        synchronized(sendLock) {
+            if (muted == value) return
+            muted = value
+            if (value && ready) socket?.send("{\"realtimeInput\":{\"audioStreamEnd\":true}}")
+        }
+        _ui.update { it.copy(muted = value) }
     }
 
-    fun clearError() {
-        if (!active) _ui.update { it.copy(error = null) }
-    }
-
-    /** Cuts the assistant's voice immediately; the rest of that answer is discarded. */
-    fun stopSpeaking() {
+    /** Interrupt: flushes the speaker queue; the rest of the current answer is discarded. */
+    fun interrupt() {
         synchronized(turnLock) {
             if (!speakingActive) return
             speaker?.flush()
@@ -179,6 +198,12 @@ class VoiceController(
             recomputeState()
         }
         _level.value = 0f
+    }
+
+    /** Reports an error without a session (for example: no API key yet). */
+    fun fail(error: VoiceError) {
+        if (active) return
+        _ui.value = VoiceUiState(error = error)
     }
 
     fun release() {
@@ -217,9 +242,9 @@ class VoiceController(
     private inner class Listener(private val generation: Int) : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             if (!isCurrent(generation)) return
-            val cfg = synchronized(lock) { config } ?: return
-            val setup = buildSetup(cfg, nestedSchema, resumeHandle)
-            webSocket.send(setup)
+            val (cfg, current, handle) = synchronized(lock) { Triple(config, variant, resumeHandle) }
+            if (cfg == null) return
+            webSocket.send(buildSetup(cfg, current, handle))
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -247,7 +272,7 @@ class VoiceController(
     private fun isCurrent(generation: Int): Boolean =
         synchronized(lock) { active && generation == connGeneration }
 
-    private fun buildSetup(cfg: Config, nested: Boolean, handle: String?): String {
+    private fun buildSetup(cfg: Config, v: SetupVariant, handle: String?): String {
         val speech = JSONObject().put(
             "voiceConfig",
             JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", cfg.voice.apiName))
@@ -263,9 +288,13 @@ class VoiceController(
             )
             .put("inputAudioTranscription", JSONObject())
             .put("outputAudioTranscription", JSONObject())
-            .put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
-            .put("sessionResumption", JSONObject().also { if (handle != null) it.put("handle", handle) })
-        if (nested) {
+        if (!v.minimal) {
+            // Long sessions: context compression keeps the session under the token limit,
+            // resumption hands out handles so a dropped connection can continue the conversation.
+            setup.put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
+            setup.put("sessionResumption", JSONObject().also { if (handle != null) it.put("handle", handle) })
+        }
+        if (v.nested) {
             setup.put(
                 "generationConfig",
                 JSONObject()
@@ -307,16 +336,19 @@ class VoiceController(
 
     private fun onSetupComplete(generation: Int) {
         val capture: MicCapture?
+        val working: SetupVariant
         synchronized(lock) {
             if (!active || generation != connGeneration) return
             ready = true
-            resumeAttempts = 0
+            readySinceNanos = System.nanoTime()
             goAwayReceived = false
+            working = variant
+            lastWorkingVariant = working
             capture = if (micStarted) null else mic
             micStarted = true
         }
         setupTimeout?.cancel()
-        _ui.update { it.copy(notice = VoiceNotice.NONE) }
+        _ui.update { it.copy(notice = VoiceNotice.NONE, longSessions = !working.minimal) }
         capture?.start()?.let { teardown(it); return }
         recomputeState()
     }
@@ -460,12 +492,18 @@ class VoiceController(
     private fun onMicChunk(pcm: ByteArray, level: Float) {
         val paused = micPaused || System.nanoTime() < micResumeAtNanos
         if (paused) return
-        if (!speakingActive) publishLevel(level)
-        val ws = socket ?: return
-        if (!ready) return
-        if (ws.queueSize() > MAX_SEND_QUEUE_BYTES) return // network is congested: drop instead of lagging
-        val data = Base64.encodeToString(pcm, Base64.NO_WRAP)
-        ws.send("{\"realtimeInput\":{\"audio\":{\"data\":\"$data\",\"mimeType\":\"audio/pcm;rate=16000\"}}}")
+        synchronized(sendLock) {
+            if (muted) {
+                if (!speakingActive) publishLevel(0f)
+                return
+            }
+            if (!speakingActive) publishLevel(level)
+            val ws = socket ?: return
+            if (!ready) return
+            if (ws.queueSize() > MAX_SEND_QUEUE_BYTES) return // network is congested: drop instead of lagging
+            val data = Base64.encodeToString(pcm, Base64.NO_WRAP)
+            ws.send("{\"realtimeInput\":{\"audio\":{\"data\":\"$data\",\"mimeType\":\"audio/pcm;rate=16000\"}}}")
+        }
     }
 
     private fun publishLevel(raw: Float) {
@@ -515,43 +553,78 @@ class VoiceController(
 
     private fun onDisconnected(generation: Int, code: Int?, reason: String?, error: Throwable?, httpCode: Int?) {
         val wasReady: Boolean
-        val handle: String?
-        val retrySchema: Boolean
-        val canResume: Boolean
+        val nextVariant: SetupVariant?
+        val resumeDelayMs: Long
         synchronized(lock) {
             if (!active || generation != connGeneration) return
             wasReady = ready
             ready = false
-            handle = resumeHandle
-            retrySchema = !wasReady && !schemaRetried && looksLikeSchemaRejection(code, reason)
-            canResume = wasReady && handle != null && resumeAttempts < MAX_RESUME_ATTEMPTS &&
-                code != CLOSE_POLICY && code != CLOSE_INVALID_PAYLOAD
-            if (retrySchema) {
-                schemaRetried = true
-                nestedSchema = true
+
+            // A connection that stayed healthy for a while earns a fresh set of resume attempts.
+            if (wasReady && System.nanoTime() - readySinceNanos > HEALTHY_SESSION_NANOS) resumeAttempts = 0
+
+            nextVariant = if (!wasReady && looksLikeSetupRejection(code, reason)) {
+                pickNextVariant(reason)?.also {
+                    variant = it
+                    triedVariants.add(it)
+                }
+            } else {
+                null
             }
+            val canResume = wasReady && resumeHandle != null && !variant.minimal &&
+                resumeAttempts < MAX_RESUME_ATTEMPTS && code != CLOSE_POLICY && code != CLOSE_INVALID_PAYLOAD
             if (canResume) resumeAttempts++
+            resumeDelayMs = if (canResume) RESUME_BACKOFF_MS * resumeAttempts else -1L
         }
         val safeReason = sanitize(reason)
 
-        if (retrySchema) {
-            // The server refused the flat setup schema: retry once with settings nested in generationConfig.
+        if (nextVariant != null) {
+            // The server refused part of the setup (for example the new long-session fields):
+            // retry with the next setup shape, ending at the minimal setup.
+            _ui.update { it.copy(longSessions = !nextVariant.minimal) }
             connect()
             return
         }
-        if (canResume) {
+        if (resumeDelayMs >= 0) {
             _ui.update { it.copy(notice = VoiceNotice.RECONNECTING) }
             recomputeState()
-            connect()
+            scope.launch {
+                delay(resumeDelayMs)
+                connect() // no-op if the session was stopped meanwhile
+            }
             return
         }
         teardown(if (wasReady) runtimeError(code, safeReason, error) else setupError(code, safeReason, error, httpCode))
     }
 
-    private fun looksLikeSchemaRejection(code: Int?, reason: String?): Boolean {
+    private fun looksLikeSetupRejection(code: Int?, reason: String?): Boolean {
         if (code == CLOSE_INVALID_PAYLOAD) return true
         val r = reason?.lowercase() ?: return false
         return "unknown name" in r || "invalid json payload" in r || "cannot find field" in r
+    }
+
+    /** Caller holds [lock]. Chooses the next untried setup shape, guided by the server's complaint. */
+    private fun pickNextVariant(reason: String?): SetupVariant? {
+        val r = reason?.lowercase().orEmpty()
+        val mentionsLongSession = listOf(
+            "sessionresumption", "session_resumption", "contextwindowcompression",
+            "context_window_compression", "slidingwindow", "sliding_window"
+        ).any { it in r }
+        val current = variant
+        val candidates = if (mentionsLongSession) {
+            listOf(
+                SetupVariant(current.nested, minimal = true),
+                SetupVariant(!current.nested, minimal = true),
+                SetupVariant(!current.nested, minimal = false)
+            )
+        } else {
+            listOf(
+                SetupVariant(!current.nested, current.minimal),
+                SetupVariant(!current.nested, !current.minimal),
+                SetupVariant(current.nested, minimal = true)
+            )
+        }
+        return candidates.firstOrNull { it !in triedVariants }
     }
 
     private fun setupError(code: Int?, reason: String?, error: Throwable?, httpCode: Int?): VoiceError {
@@ -614,6 +687,7 @@ class VoiceController(
             config = null
             resumeHandle = null
         }
+        synchronized(sendLock) { muted = false }
         setupTimeout?.cancel()
         setupTimeout = null
         ws?.close(1000, null)
@@ -627,6 +701,7 @@ class VoiceController(
                 state = VoiceState.DISCONNECTED,
                 error = error,
                 micPaused = false,
+                muted = false,
                 notice = VoiceNotice.NONE,
                 transcript = it.transcript.map { line -> if (line.finished) line else line.copy(finished = true) }
             )
@@ -660,8 +735,10 @@ class VoiceController(
         const val SETUP_TIMEOUT_MS = 15_000L
         const val MAX_SEND_QUEUE_BYTES = 256_000L
         const val MAX_RESUME_ATTEMPTS = 3
+        const val RESUME_BACKOFF_MS = 400L
         const val MAX_TRANSCRIPT_LINES = 60
         val MIC_RESUME_TAIL_NANOS = TimeUnit.MILLISECONDS.toNanos(300)
+        val HEALTHY_SESSION_NANOS = TimeUnit.SECONDS.toNanos(20)
         const val CLOSE_GOING_AWAY = 1001
         const val CLOSE_INVALID_PAYLOAD = 1007
         const val CLOSE_POLICY = 1008

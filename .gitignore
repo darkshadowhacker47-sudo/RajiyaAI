@@ -11,3 +11,7 @@
 *.apk
 *.jks
 *.keystore
+
+# Release signing secrets
+keystore.properties
+release/

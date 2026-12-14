@@ -69,11 +69,9 @@
     <string name="chat_no_reply">The last message has no reply yet.</string>
     <string name="chat_copied">Copied</string>
     <string name="cd_send">Send</string>
-    <string name="cd_dictate">Dictate a message</string>
+    <string name="cd_voice_chat">Talk to RAJIYA</string>
     <string name="cd_new_chat">New conversation</string>
     <string name="cd_copy">Copy reply</string>
-    <string name="dictate_prompt">Speak your message</string>
-    <string name="dictate_unavailable">Speech recognition is not available on this device.</string>
 
     <!-- Errors -->
     <string name="err_missing_key">No API key yet. Add your Gemini API key in Settings.</string>
@@ -102,10 +100,9 @@
     <string name="voice_title">Voice</string>
     <string name="voice_hint_idle">Tap the button and just talk. RAJIYA listens continuously until you end the session.</string>
     <string name="voice_btn_start">Start</string>
-    <string name="voice_btn_stop">End</string>
+    <string name="voice_btn_stop">Stop</string>
     <string name="cd_voice_start">Start voice session</string>
     <string name="cd_voice_stop">End voice session</string>
-    <string name="voice_stop_speaking">Stop speaking</string>
     <string name="voice_mic_paused">Microphone is paused while RAJIYA speaks. Use headphones to interrupt by talking.</string>
     <string name="voice_notice_going_away">This session will end soon. RAJIYA will try to reconnect automatically.</string>
     <string name="voice_notice_reconnecting">Reconnecting to Gemini…</string>
@@ -141,4 +138,22 @@
     <string name="verr_mic_blocked">The microphone is silent. Another app (or a call) may be using it, or it is muted at system level.</string>
     <string name="verr_speaker_failed">Audio playback failed. Try again.</string>
     <string name="verr_audio_focus">Another app took over the audio (for example a call or music), so the voice session ended.</string>
+
+    <!-- Voice controls -->
+    <string name="voice_mute">Mute</string>
+    <string name="voice_unmute">Unmute</string>
+    <string name="voice_interrupt">Interrupt</string>
+    <string name="voice_muted_chip">Microphone muted</string>
+    <string name="cd_voice_mute">Mute microphone</string>
+    <string name="cd_voice_unmute">Unmute microphone</string>
+    <string name="cd_voice_interrupt">Interrupt the assistant</string>
+    <string name="voice_short_sessions">Long sessions are unavailable: the server refused session resumption, so this session ends at the time limit.</string>
+
+    <!-- Model availability -->
+    <string name="avail_available">Available for your key</string>
+    <string name="avail_not_listed">Not in your key\'s model list</string>
+    <string name="avail_no_method">Listed, but not advertised for this feature</string>
+    <string name="avail_checking">Checking availability…</string>
+    <string name="avail_unknown">Availability not checked yet</string>
+    <string name="avail_failed">Couldn\'t check availability</string>
 </resources>

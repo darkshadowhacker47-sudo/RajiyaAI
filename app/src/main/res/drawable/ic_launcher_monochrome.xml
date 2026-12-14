@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Same geometry as the colour foreground. Android uses only the alpha of this layer and tints it. -->
+    <path android:strokeColor="#FF000000" android:strokeWidth="4"
+        android:pathData="M54,30 a24,24 0 1,0 0.01,0 z" />
+    <path android:strokeColor="#FF000000" android:strokeWidth="2"
+        android:pathData="M54,40 a14,14 0 1,0 0.01,0 z" />
+    <path android:fillColor="#FF000000"
+        android:pathData="M54,47 a7,7 0 1,0 0.01,0 z" />
+</vector>

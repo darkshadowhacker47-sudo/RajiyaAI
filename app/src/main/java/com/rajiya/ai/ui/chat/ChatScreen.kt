@@ -1,13 +1,7 @@
 package com.rajiya.ai.ui.chat
 
-import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.os.Build
-import android.speech.RecognizerIntent
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -29,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -50,13 +45,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -84,14 +79,17 @@ import com.rajiya.ai.ui.theme.NavySurface
 import com.rajiya.ai.ui.theme.NeonCyan
 import com.rajiya.ai.ui.theme.VoidBlack
 
+private val UserBubbleShape = RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp)
+private val AssistantBubbleShape = RoundedCornerShape(20.dp, 20.dp, 20.dp, 4.dp)
+
 @Composable
 fun ChatScreen(
     viewModel: RajiyaViewModel,
     onBack: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenVoice: () -> Unit
 ) {
     val chat by viewModel.chat.collectAsStateWithLifecycle()
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
@@ -100,33 +98,16 @@ fun ChatScreen(
     val lastIsUser = chat.messages.lastOrNull()?.role == ChatRole.USER
     val showRetry = !chat.isSending && lastIsUser
     val itemCount = chat.messages.size + (if (chat.isSending) 1 else 0) + (if (showRetry) 1 else 0)
+    val streamingLength = chat.streamingText?.length ?: 0
 
+    // New items (a message, the first token, the retry card) scroll into view.
     LaunchedEffect(itemCount) {
         if (itemCount > 0) listState.animateScrollToItem(itemCount - 1)
     }
-
-    // Dictation through the system speech recognizer: needs no RECORD_AUDIO permission in this app.
-    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
-            if (!spoken.isNullOrBlank()) {
-                input = if (input.isBlank()) spoken else input.trimEnd() + " " + spoken
-            }
-        }
-    }
-
-    fun startDictation() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, context.getString(R.string.dictate_prompt))
-            settings.language.speechTag?.let { putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) }
-        }
-        try {
-            speechLauncher.launch(intent)
-        } catch (e: ActivityNotFoundException) {
-            Toast.makeText(context, R.string.dictate_unavailable, Toast.LENGTH_SHORT).show()
+    // While an answer streams in, follow its end, unless the user scrolled up to read earlier text.
+    LaunchedEffect(streamingLength) {
+        if (streamingLength > 0 && listState.isNearBottom()) {
+            listState.scrollToItem(itemCount - 1, scrollOffset = FOLLOW_END_OFFSET)
         }
     }
 
@@ -179,7 +160,10 @@ fun ChatScreen(
                     MessageBubble(message = message, onCopy = { copy(message.text) })
                 }
                 if (chat.isSending) {
-                    item(key = "thinking") { ThinkingBubble() }
+                    item(key = "streaming") {
+                        val partial = chat.streamingText
+                        if (partial.isNullOrEmpty()) ThinkingBubble() else AssistantBubble(text = partial, onCopy = null)
+                    }
                 }
                 if (showRetry) {
                     item(key = "retry") {
@@ -202,10 +186,19 @@ fun ChatScreen(
                     viewModel.sendMessage(input)
                     input = ""
                 },
-                onDictate = ::startDictation
+                onVoice = onOpenVoice
             )
         }
     }
+}
+
+/** Large offset: LazyList clamps it, which lands on the very end of the last (possibly tall) item. */
+private const val FOLLOW_END_OFFSET = 1_000_000
+
+private fun LazyListState.isNearBottom(): Boolean {
+    val info = layoutInfo
+    val last = info.visibleItemsInfo.lastOrNull() ?: return true
+    return last.index >= info.totalItemsCount - 2
 }
 
 @Composable
@@ -234,35 +227,45 @@ private fun EmptyState() {
 
 @Composable
 private fun MessageBubble(message: ChatMessage, onCopy: () -> Unit) {
-    val isUser = message.role == ChatRole.USER
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
-    ) {
-        Column(horizontalAlignment = if (isUser) Alignment.End else Alignment.Start) {
-            if (isUser) {
-                Box(
-                    modifier = Modifier
-                        .widthIn(max = 300.dp)
-                        .clip(RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp))
-                        .background(Brush.linearGradient(listOf(NeonCyan, ElectricBlue)))
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    Text(text = message.text, style = MaterialTheme.typography.bodyLarge, color = VoidBlack)
-                }
-            } else {
-                val codeBackground = NavyElevated
-                val formatted = remember(message.id, message.text) { markdownLite(message.text, codeBackground) }
-                Box(
-                    modifier = Modifier
-                        .widthIn(max = 320.dp)
-                        .clip(RoundedCornerShape(20.dp, 20.dp, 20.dp, 4.dp))
-                        .background(NavySurface)
-                        .border(1.dp, ElectricBlue.copy(alpha = 0.35f), RoundedCornerShape(20.dp, 20.dp, 20.dp, 4.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    Text(text = formatted, style = MaterialTheme.typography.bodyLarge, color = IceWhite)
-                }
+    if (message.role == ChatRole.USER) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 300.dp)
+                    .clip(UserBubbleShape)
+                    .background(Brush.linearGradient(listOf(NeonCyan, BubbleMid, ElectricBlue)))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Text(text = message.text, style = MaterialTheme.typography.bodyLarge, color = VoidBlack)
+            }
+        }
+    } else {
+        AssistantBubble(text = message.text, onCopy = onCopy)
+    }
+}
+
+private val BubbleMid = Color(0xFF28B9F5)
+
+/** Assistant bubble: gradient glass, Markdown body, optional copy button (absent while streaming). */
+@Composable
+private fun AssistantBubble(text: String, onCopy: (() -> Unit)?) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+        Column(horizontalAlignment = Alignment.Start) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 330.dp)
+                    .clip(AssistantBubbleShape)
+                    .background(Brush.linearGradient(listOf(NavyElevated, NavySurface)))
+                    .border(
+                        1.dp,
+                        Brush.linearGradient(listOf(NeonCyan.copy(alpha = 0.55f), ElectricBlue.copy(alpha = 0.15f))),
+                        AssistantBubbleShape
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                MarkdownText(text = text)
+            }
+            if (onCopy != null) {
                 IconButton(
                     onClick = onCopy,
                     modifier = Modifier.size(36.dp),
@@ -284,9 +287,9 @@ private fun ThinkingBubble() {
     val transition = rememberInfiniteTransition(label = "thinking")
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp, 20.dp, 20.dp, 4.dp))
-            .background(NavySurface)
-            .border(1.dp, ElectricBlue.copy(alpha = 0.35f), RoundedCornerShape(20.dp, 20.dp, 20.dp, 4.dp))
+            .clip(AssistantBubbleShape)
+            .background(Brush.linearGradient(listOf(NavyElevated, NavySurface)))
+            .border(1.dp, ElectricBlue.copy(alpha = 0.35f), AssistantBubbleShape)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -357,7 +360,7 @@ private fun InputBar(
     onValueChange: (String) -> Unit,
     canSend: Boolean,
     onSend: () -> Unit,
-    onDictate: () -> Unit
+    onVoice: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -376,10 +379,10 @@ private fun InputBar(
             shape = RoundedCornerShape(24.dp),
             colors = rajiyaTextFieldColors()
         )
-        IconButton(onClick = onDictate) {
+        IconButton(onClick = onVoice) {
             Icon(
                 painter = painterResource(R.drawable.ic_mic),
-                contentDescription = stringResource(R.string.cd_dictate),
+                contentDescription = stringResource(R.string.cd_voice_chat),
                 tint = NeonCyan
             )
         }

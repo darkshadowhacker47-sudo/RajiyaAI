@@ -38,5 +38,9 @@ data class VoiceUiState(
     val error: VoiceError? = null,
     val transcript: List<TranscriptLine> = emptyList(),
     val micPaused: Boolean = false,
+    /** The user muted the microphone: no audio is being sent. */
+    val muted: Boolean = false,
+    /** False when the server refused session resumption / compression, so sessions end at the time limit. */
+    val longSessions: Boolean = true,
     val notice: VoiceNotice = VoiceNotice.NONE
 )
