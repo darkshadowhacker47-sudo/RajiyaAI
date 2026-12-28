@@ -3,7 +3,3 @@ local.properties
 *.keystore
 build/
 .gradle/
-app/build/
-.idea/
-*.iml
-.DS_Store
