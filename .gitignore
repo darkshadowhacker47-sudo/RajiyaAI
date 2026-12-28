@@ -1,17 +1,9 @@
-*.iml
-.gradle/
-/local.properties
-/.idea/
-.DS_Store
-/build/
-/app/build/
-/captures/
-.externalNativeBuild/
-.cxx/
-*.apk
+local.properties
 *.jks
 *.keystore
-
-# Release signing secrets
-keystore.properties
-release/
+build/
+.gradle/
+app/build/
+.idea/
+*.iml
+.DS_Store
