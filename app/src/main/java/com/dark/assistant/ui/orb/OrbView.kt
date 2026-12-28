@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import kotlin.math.*
 
 enum class OrbState { STANDBY, LISTENING, THINKING, SPEAKING }
@@ -50,6 +49,7 @@ fun OrbView(state: OrbState, audioLevel: Float, modifier: Modifier = Modifier) {
         }
     }
 
+    val ink = androidx.compose.material3.MaterialTheme.colorScheme.onBackground
     Canvas(modifier) {
         frame // reading this redraws the canvas each frame
         val s = currentState
@@ -68,7 +68,7 @@ fun OrbView(state: OrbState, audioLevel: Float, modifier: Modifier = Modifier) {
             val depth = (z + 1f) / 2f
             val grow = if (s == OrbState.SPEAKING) 1f + m.level * 0.8f else 1f
             drawCircle(
-                color = Color.White.copy(alpha = m.alpha * (0.3f + 0.7f * depth)),
+                color = ink.copy(alpha = m.alpha * (0.3f + 0.7f * depth)),
                 radius = (0.7f + 1.1f * depth) * density * m.size * grow,
                 center = center + Offset(x, y) * (radius * view * spread)
             )
