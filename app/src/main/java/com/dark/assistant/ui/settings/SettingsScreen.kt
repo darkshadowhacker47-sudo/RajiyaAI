@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.dp
 import com.dark.assistant.data.DarkPreferences
 import com.dark.assistant.data.VOICES
 import com.dark.assistant.live.testKey
+import com.dark.assistant.live.VoicePreviewPlayer
+import androidx.compose.ui.platform.LocalContext
 import com.dark.assistant.ui.theme.Gray
 import kotlinx.coroutines.launch
 
@@ -41,6 +43,10 @@ fun SettingsScreen(prefs: DarkPreferences, light: Boolean, onTheme: (Boolean) ->
     var test by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
+    var status by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val preview = remember { VoicePreviewPlayer(context) { status = it } }
+    DisposableEffect(page) { onDispose { preview.stop() } }
     BackHandler { if (page == "main") onBack() else page = "main" }
 
     Column(
@@ -61,10 +67,24 @@ fun SettingsScreen(prefs: DarkPreferences, light: Boolean, onTheme: (Boolean) ->
                 Line("save") { prefs.apiKey = draft; key = prefs.apiKey; test = ""; page = "main" }
                 Line("cancel") { page = "main" }
             }
-            "voice" -> VOICES.forEach { name ->
-                Line(name.lowercase(), if (name == voice) "selected" else "") {
-                    prefs.voice = name; voice = name; page = "main"
+            "voice" -> {
+                Text(status.ifEmpty { "voice" }, color = Gray)
+                VOICES.forEach { name ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (name == voice) name.lowercase() + "  (selected)" else name.lowercase(),
+                            Modifier.weight(1f).clickable { prefs.voice = name; voice = name }
+                                .padding(vertical = 20.dp)
+                        )
+                        Text("play", color = Gray, modifier = Modifier.clickable {
+                            prefs.voice = name; voice = name
+                            if (key.isEmpty()) status = "add your api key first"
+                            else preview.start(key, name)
+                        }.padding(16.dp))
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 }
+                Line("back") { page = "main" }
             }
             else -> {
                 Line("api key", if (key.isEmpty()) "not set" else "........" + key.takeLast(4)) {

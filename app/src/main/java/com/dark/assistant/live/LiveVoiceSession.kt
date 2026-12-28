@@ -6,6 +6,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import com.dark.assistant.audio.*
+import com.dark.assistant.data.DarkPreferences
+import com.dark.assistant.data.VOICES
 import com.dark.assistant.ui.orb.OrbState
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -16,7 +18,7 @@ import java.util.Date
 
 // One voice conversation. start/stop and socket events run on the main thread.
 class LiveVoiceSession(
-    context: Context, private val key: String, private val voice: String,
+    context: Context, private val key: String, private var voice: String,
     private val onState: (OrbState) -> Unit, private val onLevel: (Float) -> Unit,
     private val onEnd: (String?) -> Unit
 ) {
@@ -31,6 +33,10 @@ class LiveVoiceSession(
     private var started = 0L
     private var retries = 0
     private var ended = false
+    private val prefs = DarkPreferences(context)
+    private var switchAt = 0L
+    private var confirmed = false
+    private var turnDone = false
 
     private val mic = MicRecorder { chunk ->
         if (ready && SystemClock.elapsedRealtime() - started > 180) {
@@ -47,6 +53,12 @@ class LiveVoiceSession(
             if (player.busy) { lastActive = now; heardAt = 0; onState(OrbState.SPEAKING) }
             else if (heardAt > 0 && now - heardAt > 700) onState(OrbState.THINKING)
             else onState(OrbState.LISTENING)
+            // Reconnect once the spoken confirmation has finished.
+            if (switchAt > 0 && !player.busy && ((confirmed && turnDone) || now - switchAt > 5000)) {
+                switchAt = 0
+                socket?.close(1000, null)
+                connect()
+            }
             if (now - lastActive > 10_000) stop() else main.postDelayed(this, 100)
         }
     }
@@ -73,7 +85,39 @@ class LiveVoiceSession(
             .put("generationConfig", config)
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))
             .put("realtimeInputConfig", JSONObject().put("automaticActivityDetection", vad))
-            .put("inputAudioTranscription", JSONObject())).toString()
+            .put("inputAudioTranscription", JSONObject())
+            .put("tools", JSONArray().put(JSONObject().put("functionDeclarations",
+                JSONArray().put(voiceTool()))))).toString()
+    }
+
+    private fun voiceTool(): JSONObject {
+        val name = JSONObject().put("type", "STRING").put("enum", JSONArray(VOICES))
+        return JSONObject().put("name", "set_voice")
+            .put("description", "Change your speaking voice when the user asks.")
+            .put("parameters", JSONObject().put("type", "OBJECT")
+                .put("properties", JSONObject().put("name", name))
+                .put("required", JSONArray().put("name")))
+    }
+
+    private fun runTools(to: WebSocket, calls: JSONArray) {
+        val replies = JSONArray()
+        for (i in 0 until calls.length()) {
+            val call = calls.getJSONObject(i)
+            val wanted = call.optJSONObject("args")?.optString("name").orEmpty()
+            val match = VOICES.firstOrNull { it.equals(wanted, ignoreCase = true) }
+            val ok = call.optString("name") == "set_voice" && match != null
+            if (ok) {
+                voice = match!!
+                prefs.voice = voice
+                switchAt = SystemClock.elapsedRealtime()
+                confirmed = false
+                turnDone = false
+            }
+            replies.put(JSONObject().put("id", call.optString("id")).put("name", call.optString("name"))
+                .put("response", JSONObject().put("ok", ok)))
+        }
+        to.send(JSONObject().put("toolResponse",
+            JSONObject().put("functionResponses", replies)).toString())
     }
 
     private fun connect() {
@@ -98,15 +142,21 @@ class LiveVoiceSession(
         val msg = runCatching { JSONObject(text) }.getOrNull() ?: return
         if (msg.has("setupComplete")) { ready = true; retries = 0 }
         if (msg.has("goAway")) return dropped(from, "server restart", false)
+        msg.optJSONObject("toolCall")?.optJSONArray("functionCalls")?.let { runTools(from, it) }
         val content = msg.optJSONObject("serverContent") ?: return
+        if (content.optBoolean("turnComplete") && confirmed) turnDone = true
         if (content.has("inputTranscription")) {
             lastActive = SystemClock.elapsedRealtime(); heardAt = lastActive
         }
-        if (content.optBoolean("interrupted")) player.flush()
+        if (content.optBoolean("interrupted")) {
+            player.flush()
+            if (switchAt > 0) { confirmed = true; turnDone = true }
+        }
         val parts = content.optJSONObject("modelTurn")?.optJSONArray("parts") ?: return
         for (i in 0 until parts.length()) {
             val data = parts.getJSONObject(i).optJSONObject("inlineData")?.optString("data") ?: continue
             player.play(Base64.decode(data, Base64.DEFAULT))
+            if (switchAt > 0) confirmed = true
         }
     }
 
