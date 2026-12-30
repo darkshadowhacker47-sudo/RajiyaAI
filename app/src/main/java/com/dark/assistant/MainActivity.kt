@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
                 primary = Color(0xFF22D3EE), secondary = Color(0xFF8B5CF6),
                 background = Color(0xFF050816), surface = Color(0xFF0D1330))) {
                 Surface(Modifier.fillMaxSize()) {
-                    DarkApp { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "r") }
+                    Gate { DarkApp { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "r") } }
                 }
             }
         }
