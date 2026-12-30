@@ -5,9 +5,10 @@
        mv ~/sdk/cmdline-tools/cmdline-tools ~/sdk/cmdline-tools/latest
        yes | ~/sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0"
 3. Unzip the project into Termux home, then make a Gradle 8.7 wrapper:
-       mkdir ~/w && cd ~/w && touch settings.gradle && gradle wrapper --gradle-version 8.7
+       mkdir ~/w && cd ~/w && touch settings.gradle && gradle wrapper --gradle-version 8.13
        cp -r gradlew gradle ~/DarkAI/ && cd ~/DarkAI
        echo "sdk.dir=$HOME/sdk" > local.properties
+       echo "android.aapt2FromMavenOverride=/data/data/com.termux/files/usr/bin/aapt2" >> gradle.properties
 4. `./gradlew assembleDebug`
 5. APK: app/build/outputs/apk/debug/app-debug.apk
        termux-setup-storage
